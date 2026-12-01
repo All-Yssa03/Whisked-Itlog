@@ -5,11 +5,11 @@ from collections import deque
 def merge_timeline(timeline):
     """Merge adjacent slices that belong to the same process (or idle)."""
     merged = []
-    for pid, s, e in timeline:
-        if merged and merged[-1][0] == pid and merged[-1][2] == s:
-            merged[-1] = (pid, merged[-1][1], e)
+    for p, s, e in timeline:
+        if merged and merged[-1][0] == p and merged[-1][2] == s:
+            merged[-1] = (p, merged[-1][1], e)
         else:
-            merged.append((pid, s, e))
+            merged.append((p, s, e))
     return merged
 
 
@@ -17,11 +17,11 @@ def build_metrics(procs, completion, first_start):
     """Return a list of per-process metric dicts (in input order)."""
     rows = []
     for p in procs:
-        ct = completion[p["pid"]]
+        ct = completion[p["p"]]
         tat = ct - p["at"]
         wt = tat - p["bt"]
-        rt = first_start[p["pid"]] - p["at"]
-        rows.append({"pid": p["pid"], "at": p["at"], "bt": p["bt"],
+        rt = first_start[p["p"]] - p["at"]
+        rows.append({"pid": p["p"], "at": p["at"], "bt": p["bt"],
                      "ct": ct, "tat": tat, "wt": wt, "rt": rt})
     return rows
 
@@ -30,7 +30,7 @@ def averages(rows):
     return {k: sum(r[k] for r in rows) / n for k in ("ct", "tat", "wt", "rt")}
 
 def count_context_switches(timeline):
-    seq = [pid for pid, _, _ in timeline if pid is not None]
+    seq = [p for p, _, _ in timeline if p is not None]
     return sum(1 for i in range(1, len(seq)) if seq[i] != seq[i - 1])
 
 def fcfs(procs):
@@ -40,10 +40,10 @@ def fcfs(procs):
         if t < p["at"]:
             timeline.append((None, t, p["at"]))
             t = p["at"]
-        first[p["pid"]] = t
-        timeline.append((p["pid"], t, t + p["bt"]))
+        first[p["p"]] = t
+        timeline.append((p["p"], t, t + p["bt"]))
         t += p["bt"]
-        comp[p["pid"]] = t
+        comp[p["p"]] = t
     return {"timeline": merge_timeline(timeline),
             "metrics": build_metrics(procs, comp, first), "rr_log": []}
 
@@ -59,27 +59,27 @@ def sjf(procs):
             t = nxt
             continue
         p = min(ready, key=lambda x: (x["bt"], x["at"], x["order"]))
-        first[p["pid"]] = t
-        timeline.append((p["pid"], t, t + p["bt"]))
+        first[p["p"]] = t
+        timeline.append((p["p"], t, t + p["bt"]))
         t += p["bt"]
-        comp[p["pid"]] = t
+        comp[p["p"]] = t
         remaining.remove(p)
     return {"timeline": merge_timeline(timeline),
             "metrics": build_metrics(procs, comp, first), "rr_log": []}
 
 def srtf(procs):
     """Preemptive SJF (Shortest Remaining Time First)."""
-    rem = {p["pid"]: p["bt"] for p in procs}
+    rem = {p["p"]: p["bt"] for p in procs}
     t, timeline, comp, first = 0, [], {}, {}
     done = 0
     while done < len(procs):
-        ready = [p for p in procs if p["at"] <= t and rem[p["pid"]] > 0]
+        ready = [p for p in procs if p["at"] <= t and rem[p["p"]] > 0]
         if not ready:
-            nxt = min(p["at"] for p in procs if rem[p["pid"]] > 0)
+            nxt = min(p["at"] for p in procs if rem[p["p"]] > 0)
             timeline.append((None, t, nxt))
             t = nxt
             continue
-        p = min(ready, key=lambda x: (rem[x["pid"]], x["at"], x["order"]))
+        p = min(ready, key=lambda x: (rem[x["p"]], x["at"], x["order"]))
         pid = p["pid"]
         first.setdefault(pid, t)
         future = [q["at"] for q in procs if q["at"] > t]
